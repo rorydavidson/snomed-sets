@@ -55,6 +55,9 @@ services:
 
   web:
     build: ./web
+    environment:
+      # The reverse proxy believed about who a visitor is. By default, none outside the container.
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-127.0.0.1}
     ports:
       # 8090 by default because 8080 is the usual port for a local Snowstorm.
       - "${WEB_PORT:-8090}:8080"

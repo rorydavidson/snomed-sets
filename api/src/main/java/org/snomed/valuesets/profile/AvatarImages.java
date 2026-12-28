@@ -11,6 +11,7 @@ import java.util.Iterator;
 import java.util.Set;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 
@@ -26,6 +27,8 @@ final class AvatarImages {
 	static final int MAX_SIDE = 256;
 	/** Checked before decoding, so a small file that claims to be a huge image is refused. */
 	private static final int MAX_SOURCE_SIDE = 6000;
+	/** A progressive JPEG is held in memory whole while it is decoded, so the area is limited too. */
+	private static final int MAX_SOURCE_PIXELS = 16_000_000;
 	private static final Set<String> ACCEPTED_FORMATS = Set.of("png", "jpeg");
 
 	private AvatarImages() {
@@ -56,7 +59,8 @@ final class AvatarImages {
 		return png.toByteArray();
 	}
 
-	private static BufferedImage read(byte[] upload) {
+	/** One picture at a time, so many uploads at once cannot use up the memory together. */
+	private static synchronized BufferedImage read(byte[] upload) {
 		try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(upload))) {
 			Iterator<ImageReader> readers = input == null ? null : ImageIO.getImageReaders(input);
 			if (readers == null || !readers.hasNext()) {
@@ -68,17 +72,31 @@ final class AvatarImages {
 					throw unreadable();
 				}
 				reader.setInput(input, true, true);
-				if (reader.getWidth(0) > MAX_SOURCE_SIDE || reader.getHeight(0) > MAX_SOURCE_SIDE) {
-					throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-							"The picture is too large. Use one at most " + MAX_SOURCE_SIDE + " pixels on each side.");
+				int width = reader.getWidth(0);
+				int height = reader.getHeight(0);
+				if (width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE || (long) width * height > MAX_SOURCE_PIXELS) {
+					throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The picture is too large. Use one at most "
+							+ MAX_SOURCE_SIDE + " pixels on each side and " + MAX_SOURCE_PIXELS / 1_000_000
+							+ " megapixels in all.");
 				}
-				return reader.read(0);
+				return reader.read(0, shrinkingWhileReading(reader, Math.max(width, height)));
 			} finally {
 				reader.dispose();
 			}
 		} catch (IOException e) {
 			throw unreadable();
 		}
+	}
+
+	/**
+	 * Skips pixels as a large picture is read, so it is never held at full size. At least twice the
+	 * stored size is kept, for the final resize to smooth.
+	 */
+	private static ImageReadParam shrinkingWhileReading(ImageReader reader, int longestSide) {
+		int step = Math.max(1, longestSide / (2 * MAX_SIDE));
+		ImageReadParam param = reader.getDefaultReadParam();
+		param.setSourceSubsampling(step, step, 0, 0);
+		return param;
 	}
 
 	private static ResponseStatusException unreadable() {

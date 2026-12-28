@@ -3,10 +3,13 @@
 #
 #   docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d
 #
-# Set PROXY_NETWORK in .env to the proxy's network (see `docker network ls`), then point the
-# proxy at http://snomed-sets-web:8080.
+# Set PROXY_NETWORK in .env to the proxy's network (see `docker network ls`) and TRUSTED_PROXY to
+# that network's subnet, then point the proxy at http://snomed-sets-web:8080.
 services:
   web:
+    environment:
+      # Required: otherwise all visitors would seem to come from the proxy and share one search limit.
+      TRUSTED_PROXY: ${TRUSTED_PROXY:?set TRUSTED_PROXY in .env to the subnet of the PROXY_NETWORK network}
     networks:
       default:
       proxy:

@@ -362,7 +362,13 @@ On a server, put the application behind a reverse proxy that handles HTTPS, and 
 cannot reach the application at `localhost`, because that is the proxy's own container. Join the
 two instead:
 
-1. Set `PROXY_NETWORK` in `.env` to the proxy's network (`docker network ls` lists them).
+1. Set `PROXY_NETWORK` in `.env` to the proxy's network (`docker network ls` lists them), and
+   `TRUSTED_PROXY` to that network's subnet, which this prints:
+
+   ```bash
+   docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' <network>
+   ```
+
 2. Start the stack with the proxy file as well:
 
    ```bash
@@ -374,6 +380,11 @@ two instead:
 The proxy must pass `X-Forwarded-Proto` and `X-Forwarded-Host` (Nginx Proxy Manager does), so
 that sign-in redirects use the public `https://` address. Add that address to the Keycloak client
 as described below.
+
+It must also pass `X-Forwarded-For`, which says who each visitor is for the limit on searches
+without signing in. That header is believed only from `TRUSTED_PROXY`, so nobody can make up an
+address. If the proxy does not run in Docker, set `TRUSTED_PROXY` to the address its requests come
+from; without it, all visitors share one limit.
 
 ### Cookies and browser security
 
